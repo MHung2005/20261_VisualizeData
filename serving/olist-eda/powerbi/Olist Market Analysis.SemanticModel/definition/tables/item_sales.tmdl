@@ -1,0 +1,595 @@
+table item_sales
+	lineageTag: 5910110f-b39c-4885-af30-625fb3cdb2e2
+
+	measure 'Product GMV' = SUM ( item_sales[item_gmv] )
+		formatString: \R\$ #,0
+		displayFolder: Ngành hàng
+		lineageTag: b8dd35e4-26fc-4109-ba32-33ad12ccca47
+
+	measure 'Units Sold' = COUNTROWS ( item_sales )
+		formatString: #,0
+		displayFolder: Ngành hàng
+		lineageTag: 0587f935-b4a1-490e-95aa-2b177481b563
+
+	measure 'Avg Item Price' = AVERAGE ( item_sales[price] )
+		formatString: \R\$ #,0.00
+		displayFolder: Ngành hàng
+		lineageTag: 5a36f12b-e8bc-4785-9ebd-4566d2aa9706
+
+	measure 'Item Freight Share' = DIVIDE ( SUM ( item_sales[freight_value] ), [Product GMV] )
+		formatString: 0.0%
+		displayFolder: Ngành hàng
+		lineageTag: ea641d37-39fe-40b8-bcf6-400df987510c
+
+	measure 'Active SKUs' = DISTINCTCOUNT ( item_sales[product_id] )
+		formatString: #,0
+		displayFolder: Ngành hàng
+		lineageTag: c088536d-d85a-4b9c-9fbb-641e545856fe
+
+	measure 'Repeat-sold SKU %' = DIVIDE ( COUNTROWS ( FILTER ( VALUES ( item_sales[product_id] ), CALCULATE ( COUNTROWS ( item_sales ) ) >= 2 ) ), [Active SKUs] )
+		formatString: 0.0%
+		displayFolder: Ngành hàng
+		lineageTag: 1e3c2141-392e-406f-a619-8284ea4ceabc
+
+	measure 'Units %' = DIVIDE ( [Units Sold], CALCULATE ( [Units Sold], ALLSELECTED () ) )
+		formatString: 0.0%
+		displayFolder: Ngành hàng
+		lineageTag: c0a561ba-ff13-4406-a9ad-2da82a4979ba
+
+	measure 'Product GMV %' = DIVIDE ( [Product GMV], CALCULATE ( [Product GMV], ALLSELECTED () ) )
+		formatString: 0.0%
+		displayFolder: Ngành hàng
+		lineageTag: bd8d0186-8b69-4396-a9e1-216606b69da3
+
+	measure 'SKU %' = DIVIDE ( [Active SKUs], CALCULATE ( [Active SKUs], ALLSELECTED () ) )
+		formatString: 0.0%
+		displayFolder: Ngành hàng
+		lineageTag: f6175f01-320f-4fa0-adeb-a4fbdf287621
+
+	measure 'Product GMV YoY %' = DIVIDE ( [Product GMV (Kỳ này)] - [Product GMV (Cùng kỳ)], [Product GMV (Cùng kỳ)] )
+		formatString: +0%;-0%;0%
+		displayFolder: Ngành hàng
+		lineageTag: 95fc1628-211b-4a83-a5b9-3b82194f487e
+
+	measure 'Product GMV YoY % (cap 600%)' =
+			// Ngành tăng > 600% (nền cùng kỳ gần 0) vẽ ở mép trên trục (product §3)
+			VAR g = [Product GMV YoY %]
+			RETURN IF ( ISBLANK ( g ), BLANK (), MIN ( g, 6 ) )
+		formatString: +0%;-0%;0%
+		displayFolder: Ngành hàng
+		lineageTag: c78c4194-81ed-4c59-ae8f-ee83f354827c
+
+	measure 'Category Share (Kỳ này)' = DIVIDE ( [Product GMV (Kỳ này)], CALCULATE ( [Product GMV (Kỳ này)], REMOVEFILTERS ( dim_category ), REMOVEFILTERS ( item_sales[category] ) ) )
+		formatString: 0.0%
+		displayFolder: Ngành hàng
+		lineageTag: 01029785-c2eb-47cc-9e9a-f796d8e00b46
+
+	measure 'Category Share (Cùng kỳ)' = DIVIDE ( [Product GMV (Cùng kỳ)], CALCULATE ( [Product GMV (Cùng kỳ)], REMOVEFILTERS ( dim_category ), REMOVEFILTERS ( item_sales[category] ) ) )
+		formatString: 0.0%
+		displayFolder: Ngành hàng
+		lineageTag: b925dc18-0a36-42fa-b2fa-77049cb7e110
+
+	measure 'Category Share Change pp' = ( [Category Share (Kỳ này)] - [Category Share (Cùng kỳ)] ) * 100
+		formatString: +0.00;-0.00;0.00
+		displayFolder: Ngành hàng
+		lineageTag: 4a4bb633-dcbe-4217-9657-3dd7fb2eb3de
+
+	measure 'Share Change Color' = IF ( [Category Share Change pp] >= 0, "#16A34A", "#DC2626" )
+		displayFolder: Ngành hàng
+		lineageTag: 72ad99fc-bf55-499c-bdfe-8c167f6c0bde
+
+	measure 'Share Change Top/Bottom 7' =
+			// 1 = thuộc 7 ngành được nhiều nhất hoặc 7 ngành mất nhiều tỷ trọng nhất (trong ma trận)
+			VAR cur = [Category Share Change pp]
+			VAR t =
+			    ADDCOLUMNS (
+			        FILTER ( ALLSELECTED ( dim_category[category], dim_category[in_matrix] ), dim_category[in_matrix] = "Có" ),
+			        "@v", [Category Share Change pp]
+			    )
+			VAR up = COUNTROWS ( FILTER ( t, [@v] > cur ) ) + 1
+			VAR down = COUNTROWS ( FILTER ( t, [@v] < cur ) ) + 1
+			RETURN IF ( NOT ISBLANK ( cur ) && ( up <= 7 || down <= 7 ), 1, 0 )
+		formatString: 0
+		displayFolder: Ngành hàng
+		lineageTag: 12e2b7bc-0955-4340-b380-8031e1c6ca5e
+
+	measure 'Top 3 Seller Share' =
+			// GMV của 3 người bán lớn nhất / GMV ngành (seller §4)
+			DIVIDE ( SUMX ( TOPN ( 3, VALUES ( item_sales[seller_id] ), [Product GMV], DESC ), [Product GMV] ), [Product GMV] )
+		formatString: 0%
+		displayFolder: Người bán
+		lineageTag: 76bd9cd3-a40d-496f-924c-1687b91f5dac
+
+	measure 'Units Sold (Kỳ này)' =
+			VAR s = [Period Start]
+			VAR e = [Period End]
+			RETURN CALCULATE ( [Units Sold], REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e ) )
+		formatString: #,0
+		displayFolder: Ngành hàng
+		lineageTag: 154cf312-421e-4eca-8ef6-bb6a80338a5f
+
+	measure 'Avg Item Price (Kỳ này)' =
+			VAR s = [Period Start]
+			VAR e = [Period End]
+			RETURN CALCULATE ( [Avg Item Price], REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e ) )
+		formatString: \R\$ #,0.00
+		displayFolder: Ngành hàng
+		lineageTag: a56362ff-4060-4ba7-a12d-9ca189407644
+
+	measure 'Item Freight Share (Kỳ này)' =
+			VAR s = [Period Start]
+			VAR e = [Period End]
+			RETURN CALCULATE ( [Item Freight Share], REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e ) )
+		formatString: 0.0%
+		displayFolder: Ngành hàng
+		lineageTag: 3512fbbc-1027-4cc5-bf16-d7fcacb2802a
+
+	measure 'Active SKUs (Kỳ này)' =
+			VAR s = [Period Start]
+			VAR e = [Period End]
+			RETURN CALCULATE ( [Active SKUs], REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e ) )
+		formatString: #,0
+		displayFolder: Ngành hàng
+		lineageTag: bb6b501f-33f8-4712-9010-aea2d0597606
+
+	measure 'Repeat-sold SKU % (Kỳ này)' =
+			VAR s = [Period Start]
+			VAR e = [Period End]
+			RETURN CALCULATE ( [Repeat-sold SKU %], REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e ) )
+		formatString: 0.0%
+		displayFolder: Ngành hàng
+		lineageTag: f3000abe-3ea4-4374-9bb6-a1438ee00c32
+
+	measure 'Product GMV (Cùng kỳ)' =
+			VAR s = EDATE ( [Period Start], -12 )
+			VAR e = EDATE ( [Period End], -12 )
+			RETURN CALCULATE ( [Product GMV], REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e ) )
+		formatString: \R\$ #,0
+		displayFolder: Ngành hàng
+		lineageTag: 0ac45f57-4bb8-4cdb-a583-d4dd63b4fec8
+
+	measure 'Product GMV (Kỳ này)' =
+			VAR s = [Period Start]
+			VAR e = [Period End]
+			RETURN CALCULATE ( [Product GMV], REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e ) )
+		formatString: \R\$ #,0
+		displayFolder: Ngành hàng
+		lineageTag: 7b52e41a-04c8-43a3-be64-cc1f98db6b80
+
+	measure 'Active Sellers' = DISTINCTCOUNT ( item_sales[seller_id] )
+		formatString: #,0
+		displayFolder: Người bán
+		lineageTag: b1173ab9-132a-47fb-b630-28c8bdadee19
+
+	measure 'Product GMV per Seller' = DIVIDE ( [Product GMV], [Active Sellers] )
+		formatString: \R\$ #,0
+		displayFolder: Người bán
+		lineageTag: 66ab9ca2-81bd-4a33-9c29-2d30b507ebd5
+
+	measure 'Seller %' = DIVIDE ( [Active Sellers], CALCULATE ( [Active Sellers], ALLSELECTED () ) )
+		formatString: 0.0%
+		displayFolder: Người bán
+		lineageTag: 6a78ac1d-259d-470b-b704-fca8a3375ff8
+
+	measure 'New Seller GMV % (Kỳ này)' =
+			// người bán mới = có đơn đầu tiên trong kỳ đang xem
+			VAR s = [Period Start]
+			RETURN DIVIDE ( CALCULATE ( [Product GMV (Kỳ này)], dim_seller[first_month] >= s ), [Product GMV (Kỳ này)] )
+		formatString: 0.0%
+		displayFolder: Người bán
+		lineageTag: cea6f233-66f6-456f-ae6c-9399cacfd400
+
+	measure 'Active Sellers (Kỳ này)' =
+			VAR s = [Period Start]
+			VAR e = [Period End]
+			RETURN CALCULATE ( [Active Sellers], REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e ) )
+		formatString: #,0
+		displayFolder: Người bán
+		lineageTag: 76a76dc7-affa-4cfc-9405-f6dd1c8fb06b
+
+	measure 'Product GMV per Seller (Kỳ này)' =
+			VAR s = [Period Start]
+			VAR e = [Period End]
+			RETURN CALCULATE ( [Product GMV per Seller], REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e ) )
+		formatString: \R\$ #,0
+		displayFolder: Người bán
+		lineageTag: 54c6576a-5acd-4a19-9afb-29572003aab5
+
+	measure 'Category Share Index' =
+			VAR ShareMonth = DIVIDE ( [Product GMV], CALCULATE ( [Product GMV], REMOVEFILTERS ( dim_category ) ) )
+			VAR ShareAvg =
+			    CALCULATE (
+			        DIVIDE ( [Product GMV], CALCULATE ( [Product GMV], REMOVEFILTERS ( dim_category ) ) ),
+			        ALLSELECTED ( dim_date )
+			    )
+			RETURN
+			    DIVIDE ( ShareMonth, ShareAvg )
+		formatString: 0.00
+		displayFolder: Ngành hàng
+		lineageTag: b2098c5c-c5e6-478e-b8a1-7254acd876b2
+
+	measure 'Market Product GMV Growth' =
+			VAR cy = CALCULATE ( [Product GMV (Kỳ này)], REMOVEFILTERS ( dim_category ), REMOVEFILTERS ( item_sales[category] ) )
+			VAR py = CALCULATE ( [Product GMV (Cùng kỳ)], REMOVEFILTERS ( dim_category ), REMOVEFILTERS ( item_sales[category] ) )
+			RETURN DIVIDE ( cy - py, py )
+		formatString: 0.0%
+		displayFolder: Ngành hàng
+		lineageTag: aead5cbe-95a7-4834-aedb-6800e1354546
+
+	measure 'Seller On-time % (Kỳ này)' =
+			// đơn có hàng của người bán đang lọc (vùng/tầng người bán) → tỷ lệ giao đúng hạn trong kỳ
+			VAR sellerOrders = CALCULATETABLE ( VALUES ( item_sales[order_id] ), REMOVEFILTERS ( dim_date ) )
+			RETURN CALCULATE ( [On-time % (Kỳ này)], TREATAS ( sellerOrders, order_summary[order_id] ) )
+		formatString: 0.0%
+		displayFolder: Người bán
+		lineageTag: 1003749b-f399-474d-b6e1-14b2374d54e1
+
+	measure 'Top 10 Seller GMV Share (Kỳ này)' =
+			VAR s = [Period Start]
+			VAR e = [Period End]
+			RETURN
+			    CALCULATE (
+			        VAR top10 = TOPN ( 10, VALUES ( item_sales[seller_id] ), [Product GMV] )
+			        RETURN DIVIDE ( CALCULATE ( [Product GMV], top10 ), [Product GMV] ),
+			        REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e ) )
+		formatString: 0.0%
+		displayFolder: Người bán
+		lineageTag: 43d469ad-66f8-41ac-ae3a-016d424a7dad
+
+	measure 'Category GMV' =
+			// GMV của chính ngành hàng đang chọn. Slicer Ngành hàng lọc theo main_category của đơn;
+			// ở đây chuyển nó thành lọc theo ngành của từng item để không cộng lẫn item ngành khác trong cùng đơn.
+			IF (
+			    ISFILTERED ( order_summary[main_category] ),
+			    CALCULATE (
+			        [Product GMV],
+			        REMOVEFILTERS ( order_summary[main_category] ),
+			        KEEPFILTERS ( TREATAS ( VALUES ( order_summary[main_category] ), dim_category[category] ) )
+			    ),
+			    [Product GMV]
+			)
+		formatString: \R\$ #,0
+		displayFolder: Ngành hàng
+		lineageTag: 6a56d4a2-44a4-4a44-af51-77dfc0e9c3be
+
+	measure 'Category GMV (Kỳ này)' =
+			VAR s = [Period Start]
+			VAR e = [Period End]
+			RETURN CALCULATE ( [Category GMV], REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e ) )
+		formatString: \R\$ #,0
+		displayFolder: Ngành hàng
+		lineageTag: 3486a677-1b82-4f7e-bfd2-26d79f81bad3
+
+	measure 'Category GMV (Cùng kỳ)' =
+			VAR s = EDATE ( [Period Start], -12 )
+			VAR e = EDATE ( [Period End], -12 )
+			RETURN CALCULATE ( [Category GMV], REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e ) )
+		formatString: \R\$ #,0
+		displayFolder: Ngành hàng
+		lineageTag: 67bffc51-1ba9-4e87-9d53-ea21dad506da
+
+	measure 'Category GMV YoY %' = DIVIDE ( [Category GMV (Kỳ này)] - [Category GMV (Cùng kỳ)], [Category GMV (Cùng kỳ)] )
+		formatString: +0.0%;-0.0%;0.0%
+		displayFolder: Ngành hàng
+		lineageTag: 0c2d2547-6e9e-4600-b58b-113bef594984
+
+	measure 'Category GMV (Quý này)' =
+			// quý chứa ngày cuối kỳ (giống 'GMV (Quý này)')
+			VAR e = [Period End]
+			VAR qs = DATE ( YEAR ( e ), INT ( ( MONTH ( e ) - 1 ) / 3 ) * 3 + 1, 1 )
+			VAR s = MAX ( qs, [Period Start] )
+			RETURN CALCULATE ( [Category GMV], REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e ) )
+		formatString: \R\$ #,0
+		displayFolder: Ngành hàng
+		lineageTag: 3fa44619-e1ec-44b1-a615-fc25cd9bb2a0
+
+	measure 'Category GMV (Quý trước)' =
+			// cùng khoảng ngày của 'Category GMV (Quý này)', lùi 3 tháng
+			VAR e = [Period End]
+			VAR qs = DATE ( YEAR ( e ), INT ( ( MONTH ( e ) - 1 ) / 3 ) * 3 + 1, 1 )
+			VAR s = MAX ( qs, [Period Start] )
+			VAR ps = EDATE ( s, -3 )
+			VAR pe = IF ( e = EOMONTH ( e, 0 ), EOMONTH ( e, -3 ), EDATE ( e, -3 ) )
+			RETURN CALCULATE ( [Category GMV], REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], ps, pe ) )
+		formatString: \R\$ #,0
+		displayFolder: Ngành hàng
+		lineageTag: 4953a26f-570e-4caa-9a0d-4ec7e5609499
+
+	measure 'Category GMV QoQ %' = DIVIDE ( [Category GMV (Quý này)] - [Category GMV (Quý trước)], [Category GMV (Quý trước)] )
+		formatString: +0.0%;-0.0%;0.0%
+		displayFolder: Ngành hàng
+		lineageTag: 6187e715-b7de-4587-94fa-18b35de8c030
+
+	measure 'KPI Color Category QoQ' = IF ( ISBLANK ( [Category GMV QoQ %] ), "#6B7280", IF ( [Category GMV QoQ %] >= 0, "#16A34A", "#DC2626" ) )
+		displayFolder: Ngành hàng
+		lineageTag: 5a8cf62c-f84e-40d6-a29d-feb4d12a59db
+
+	measure 'KPI Color Category YoY' = IF ( ISBLANK ( [Category GMV YoY %] ), "#6B7280", IF ( [Category GMV YoY %] >= 0, "#16A34A", "#DC2626" ) )
+		displayFolder: Ngành hàng
+		lineageTag: 3ea0f389-2d88-4a2d-96d2-ff06f014cab9
+
+	measure 'Category In Matrix (Kỳ này)' =
+			// ngành đủ điều kiện vào ma trận theo kỳ đang chọn: tỷ trọng >= 0,5% (MIN_CATEGORY_SHARE của Gold) và có GMV cùng kỳ
+			IF ( [Category Share (Kỳ này)] >= 0.005 && [Product GMV (Cùng kỳ)] > 0, 1, 0 )
+		formatString: 0
+		displayFolder: Ngành hàng
+		lineageTag: 6b31e414-7576-4f3d-881e-c7999776b7b3
+
+	measure 'Category Share Median (Kỳ này)' =
+			// trung vị tỷ trọng của các ngành trong ma trận, toàn thị trường (không phụ thuộc ngành đang chọn)
+			CALCULATE (
+			    MEDIANX (
+			        FILTER ( ALL ( dim_category[category] ), [Category In Matrix (Kỳ này)] = 1 ),
+			        [Category Share (Kỳ này)]
+			    ),
+			    REMOVEFILTERS ( dim_category )
+			)
+		formatString: 0.0%
+		displayFolder: Ngành hàng
+		lineageTag: 14e25b5c-7c57-4756-a073-debe323f990d
+
+	measure 'Category Quadrant (Kỳ này)' =
+			// cùng quy tắc với Gold build_dim_category nhưng tính theo kỳ / bộ lọc đang chọn,
+			// nên màu luôn khớp với vị trí chấm và hai đường chia trên ma trận
+			IF (
+			    HASONEVALUE ( dim_category[category] ) && [Category In Matrix (Kỳ này)] = 1,
+			    VAR big = [Category Share (Kỳ này)] >= [Category Share Median (Kỳ này)]
+			    VAR grow = [Product GMV YoY %] >= [Market Product GMV Growth]
+			    RETURN
+			        SWITCH ( TRUE (), big && grow, "Ngôi sao", big, "Trụ cột chững lại", grow, "Đang lên", "Tụt lại" )
+			)
+		displayFolder: Ngành hàng
+		lineageTag: 77d68e2b-6cde-4fe6-9812-e0ffac16e328
+
+	measure 'Category Quadrant Match' =
+			// 1 khi nhóm động của ngành = nhóm của series trên ma trận (bảng 'Category Quadrant') -> dùng làm bộ lọc visual
+			IF ( [Category Quadrant (Kỳ này)] = SELECTEDVALUE ( 'Category Quadrant'[Nhóm] ), 1, 0 )
+		formatString: 0
+		displayFolder: Ngành hàng
+		lineageTag: 82538879-d4d5-4cea-8f13-49e73ca6855f
+
+	measure 'Top 15 Category (Quý này)' =
+			// 1 nếu ngành nằm trong 15 ngành có GMV quý cao nhất (xếp hạng trên toàn bộ ngành)
+			VAR g = [Category GMV (Quý này)]
+			VAR rk = RANKX ( ALL ( dim_category[category] ), [Category GMV (Quý này)], , DESC )
+			RETURN IF ( HASONEVALUE ( dim_category[category] ) && NOT ISBLANK ( g ) && rk <= 15, 1, 0 )
+		formatString: 0
+		displayFolder: Ngành hàng
+		lineageTag: 775cfffa-7f2c-46ae-8f8a-5d6696a6b048
+
+	measure 'Top 15 Category (Kỳ này)' =
+			// 1 nếu ngành nằm trong 15 ngành có GMV kỳ đang chọn cao nhất (xếp hạng trên toàn bộ ngành)
+			VAR g = [Category GMV (Kỳ này)]
+			VAR rk = RANKX ( ALL ( dim_category[category] ), [Category GMV (Kỳ này)], , DESC )
+			RETURN IF ( HASONEVALUE ( dim_category[category] ) && NOT ISBLANK ( g ) && rk <= 15, 1, 0 )
+		formatString: 0
+		displayFolder: Ngành hàng
+		lineageTag: c2725268-68af-44cb-a4ae-dd1c7ca24263
+
+	measure 'Product GMV % (Kỳ này)' = DIVIDE ( [Product GMV (Kỳ này)], CALCULATE ( [Product GMV (Kỳ này)], ALLSELECTED () ) )
+		formatString: 0.0%
+		displayFolder: Ngành hàng
+		lineageTag: 94764cc6-4cee-4c3e-a5c6-6fa135b7547b
+
+	measure 'Units % (Kỳ này)' = DIVIDE ( [Units Sold (Kỳ này)], CALCULATE ( [Units Sold (Kỳ này)], ALLSELECTED () ) )
+		formatString: 0.0%
+		displayFolder: Ngành hàng
+		lineageTag: fb45c2f8-d928-4605-92c8-6133ec2c2c2b
+
+	measure 'Top 3 Seller Share (Kỳ này)' =
+			VAR s = [Period Start]
+			VAR e = [Period End]
+			RETURN CALCULATE ( [Top 3 Seller Share], REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e ) )
+		formatString: 0%
+		displayFolder: Ngành hàng
+		lineageTag: b58e28d1-43ac-48ff-ac45-cd1b29582bd5
+
+	measure 'SKU % by Band (Kỳ này)' =
+			// tỷ lệ SKU có số sản phẩm bán TRONG KỲ thuộc nhóm của bảng 'SKU Band'
+			VAR s = [Period Start]
+			VAR e = [Period End]
+			VAR lo = SELECTEDVALUE ( 'SKU Band'[Từ] )
+			VAR hi = SELECTEDVALUE ( 'SKU Band'[Đến] )
+			// số sản phẩm bán và GMV của từng SKU trong kỳ đang chọn
+			VAR t =
+			    CALCULATETABLE (
+			        ADDCOLUMNS ( VALUES ( item_sales[product_id] ), "@u", CALCULATE ( COUNTROWS ( item_sales ) ), "@g", CALCULATE ( SUM ( item_sales[item_gmv] ) ) ),
+			        REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e )
+			    )
+			VAR b = FILTER ( t, [@u] >= lo && [@u] <= hi )
+			RETURN IF ( ISBLANK ( lo ), BLANK (), DIVIDE ( COUNTROWS ( b ), COUNTROWS ( t ) ) )
+		formatString: 0.0%
+		displayFolder: Ngành hàng
+		lineageTag: 11779c7a-55b8-445e-8a41-514903e0bd80
+
+	measure 'Product GMV % by Band (Kỳ này)' =
+			// tỷ trọng GMV kỳ của các SKU thuộc nhóm của bảng 'SKU Band'
+			VAR s = [Period Start]
+			VAR e = [Period End]
+			VAR lo = SELECTEDVALUE ( 'SKU Band'[Từ] )
+			VAR hi = SELECTEDVALUE ( 'SKU Band'[Đến] )
+			// số sản phẩm bán và GMV của từng SKU trong kỳ đang chọn
+			VAR t =
+			    CALCULATETABLE (
+			        ADDCOLUMNS ( VALUES ( item_sales[product_id] ), "@u", CALCULATE ( COUNTROWS ( item_sales ) ), "@g", CALCULATE ( SUM ( item_sales[item_gmv] ) ) ),
+			        REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e )
+			    )
+			VAR b = FILTER ( t, [@u] >= lo && [@u] <= hi )
+			RETURN IF ( ISBLANK ( lo ), BLANK (), DIVIDE ( SUMX ( b, [@g] ), SUMX ( t, [@g] ) ) )
+		formatString: 0.0%
+		displayFolder: Ngành hàng
+		lineageTag: c38c175c-b57c-4b2f-8e1d-ded15aaeb5ec
+
+	measure 'Category Product Value' =
+			// tiền hàng (giá sản phẩm) của ngành; slicer Ngành hàng được chuyển thành lọc theo ngành của từng item (giống 'Category GMV')
+			IF (
+			    ISFILTERED ( order_summary[main_category] ),
+			    CALCULATE ( SUM ( item_sales[price] ), REMOVEFILTERS ( order_summary[main_category] ), KEEPFILTERS ( TREATAS ( VALUES ( order_summary[main_category] ), dim_category[category] ) ) ),
+			    SUM ( item_sales[price] )
+			)
+		formatString: \R\$ #,0
+		displayFolder: Ngành hàng
+		lineageTag: 14bc86b9-e632-4f60-bb6b-abd46bf3196f
+
+	measure 'Category Freight Value' =
+			// phí vận chuyển của ngành; slicer Ngành hàng được chuyển thành lọc theo ngành của từng item (giống 'Category GMV')
+			IF (
+			    ISFILTERED ( order_summary[main_category] ),
+			    CALCULATE ( SUM ( item_sales[freight_value] ), REMOVEFILTERS ( order_summary[main_category] ), KEEPFILTERS ( TREATAS ( VALUES ( order_summary[main_category] ), dim_category[category] ) ) ),
+			    SUM ( item_sales[freight_value] )
+			)
+		formatString: \R\$ #,0
+		displayFolder: Ngành hàng
+		lineageTag: 0bdfd74a-fcea-4289-aad0-085c2d62421a
+
+	measure 'Category Product Value (Kỳ này)' =
+			VAR s = [Period Start]
+			VAR e = [Period End]
+			RETURN CALCULATE ( [Category Product Value], REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e ) )
+		formatString: \R\$ #,0
+		displayFolder: Ngành hàng
+		lineageTag: de0f49cc-5a19-4310-b5bf-9f7dd6c39019
+
+	measure 'Category Freight Value (Kỳ này)' =
+			VAR s = [Period Start]
+			VAR e = [Period End]
+			RETURN CALCULATE ( [Category Freight Value], REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e ) )
+		formatString: \R\$ #,0
+		displayFolder: Ngành hàng
+		lineageTag: bccd0d8e-009a-43b5-a490-775e3e4c5c44
+
+	measure 'Category Price Share (Kỳ này)' =
+			// giá sản phẩm / (giá + phí ship) = phần giá trong GMV item
+			DIVIDE ( [Category Product Value (Kỳ này)], [Category Product Value (Kỳ này)] + [Category Freight Value (Kỳ này)] )
+		formatString: 0.0%
+		displayFolder: Ngành hàng
+		lineageTag: 937857da-7e8e-4948-922d-a1e5a0347897
+
+	measure 'Category Freight Share (Kỳ này)' =
+			// phí ship / (giá + phí ship); cộng với 'Category Price Share (Kỳ này)' = 100%
+			DIVIDE ( [Category Freight Value (Kỳ này)], [Category Product Value (Kỳ này)] + [Category Freight Value (Kỳ này)] )
+		formatString: 0.0%
+		displayFolder: Ngành hàng
+		lineageTag: ea7dcdfa-a027-4388-8a5e-55a76f7dbc85
+
+	measure 'Seller Orders (Kỳ này)' =
+			// số đơn hợp lệ có hàng của người bán đang xét trong kỳ báo cáo
+			VAR s = [Period Start]
+			VAR e = [Period End]
+			RETURN CALCULATE ( DISTINCTCOUNT ( item_sales[order_id] ), REMOVEFILTERS ( dim_date ), DATESBETWEEN ( dim_date[date], s, e ) )
+		formatString: #,0
+		displayFolder: Người bán
+		lineageTag: 59dda983-b5c8-477d-8871-3fb02f0524fe
+
+	measure 'Seller Review Score (Kỳ này)' =
+			// điểm đánh giá TB các đơn có hàng của người bán đang xét (kỳ báo cáo)
+			VAR sellerOrders = CALCULATETABLE ( VALUES ( item_sales[order_id] ), REMOVEFILTERS ( dim_date ) )
+			RETURN CALCULATE ( [Avg Review Score (Kỳ này)], TREATAS ( sellerOrders, order_summary[order_id] ) )
+		formatString: 0.00
+		displayFolder: Người bán
+		lineageTag: 919a2c61-ef49-4e08-acab-1580d3fedcc5
+
+	measure 'Seller Quality On-time %' =
+			// trục X scatter phân tầng chất lượng: chỉ tính người bán có ≥ 10 đơn trong kỳ (tránh nhiễu 1–2 đơn)
+			IF ( [Seller Orders (Kỳ này)] >= 10, [Seller On-time % (Kỳ này)] )
+		formatString: 0.0%
+		displayFolder: Người bán
+		lineageTag: e119cf6a-a648-42c9-80cf-fb4e38affe9a
+
+	measure 'Seller Quality Review' =
+			// trục Y scatter phân tầng chất lượng: chỉ tính người bán có ≥ 10 đơn trong kỳ
+			IF ( [Seller Orders (Kỳ này)] >= 10, [Seller Review Score (Kỳ này)] )
+		formatString: 0.00
+		displayFolder: Người bán
+		lineageTag: baf2a374-a789-4c16-9b90-b96a317ee67e
+
+	column order_id
+		dataType: string
+		isHidden
+		lineageTag: 2e15ddf1-2abd-48c5-8a7d-d09b1791f880
+		summarizeBy: none
+		sourceColumn: order_id
+
+	column order_item_id
+		dataType: int64
+		isHidden
+		lineageTag: af8a672b-14d1-49df-bea8-315ec4c58c9e
+		summarizeBy: none
+		sourceColumn: order_item_id
+
+	column product_id
+		dataType: string
+		lineageTag: 97041c9c-006b-4416-9af9-7f60f38585fa
+		summarizeBy: none
+		sourceColumn: product_id
+
+	column seller_id
+		dataType: string
+		lineageTag: f038978c-6e2e-401e-b672-55cf4b3e4cb5
+		summarizeBy: none
+		sourceColumn: seller_id
+
+	column category
+		dataType: string
+		lineageTag: ea389dd4-366e-4b42-9db9-4704d3f4f7fe
+		summarizeBy: none
+		sourceColumn: category
+
+	column price
+		dataType: double
+		formatString: \R\$ #,0.00
+		lineageTag: 61e37ff6-5785-4b8b-bc55-316af7730d71
+		summarizeBy: none
+		sourceColumn: price
+
+	column freight_value
+		dataType: double
+		formatString: \R\$ #,0.00
+		lineageTag: 262a0e96-0044-4a3d-8558-898cb7288aac
+		summarizeBy: none
+		sourceColumn: freight_value
+
+	column item_gmv
+		dataType: double
+		formatString: \R\$ #,0.00
+		lineageTag: de3e37d9-62cb-4025-9e25-6aa200eb4def
+		summarizeBy: none
+		sourceColumn: item_gmv
+
+	column price_band
+		dataType: string
+		lineageTag: 0392b0a2-bd7a-4280-ac6f-5f811fb7e38a
+		summarizeBy: none
+		sourceColumn: price_band
+		sortByColumn: price_band_order
+
+	column price_band_order
+		dataType: int64
+		isHidden
+		lineageTag: 236d7d04-08f3-4826-91d8-73a1760690ba
+		summarizeBy: none
+		sourceColumn: price_band_order
+
+	column sku_band
+		dataType: string
+		lineageTag: 57305d8d-791c-4f5d-a4b1-e56c66804a96
+		summarizeBy: none
+		sourceColumn: sku_band
+		sortByColumn: sku_band_order
+
+	column sku_band_order
+		dataType: int64
+		isHidden
+		lineageTag: b12a3ada-9688-4fb6-a432-aeda7fcb11a9
+		summarizeBy: none
+		sourceColumn: sku_band_order
+
+	partition item_sales = m
+		mode: import
+		source =
+				let
+					Source = GoldTable("item_sales"),
+					Typed = Table.TransformColumnTypes(Source, {{"order_id", type text}, {"order_item_id", Int64.Type}, {"product_id", type text}, {"seller_id", type text}, {"category", type text}, {"price", type number}, {"freight_value", type number}, {"item_gmv", type number}, {"price_band", type text}, {"price_band_order", Int64.Type}, {"sku_band", type text}, {"sku_band_order", Int64.Type}}, "en-US")
+				in
+					Typed
+

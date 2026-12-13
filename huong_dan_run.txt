@@ -1,0 +1,2 @@
+Vao powershell dung thu muc va chay:
+powershell -ExecutionPolicy Bypass -File ".\run_staged_release.ps1" -Fresh

@@ -1,0 +1,395 @@
+table monthly_forecast
+	lineageTag: d59403ee-479d-4812-97ed-83e984c6d74a
+
+	/// Tháng gốc (origin) = tháng cuối của slicer Khoảng thời gian (theo [Period End], không vượt tháng báo cáo đầy đủ)
+	measure 'Forecast Origin Month' =
+			VAR pe = [Period End]
+			RETURN DATE ( YEAR ( pe ), MONTH ( pe ), 1 )
+		formatString: yyyy-mm
+		displayFolder: Dự báo
+		lineageTag: 1809eac4-cf32-4856-ac59-48c8447da80d
+
+	measure 'Forecast Target Month' = EDATE ( [Forecast Origin Month], 1 )
+		formatString: yyyy-mm
+		displayFolder: Dự báo
+		lineageTag: 3fd3ee92-e35e-4884-a375-cc5667ada527
+
+	/// GMV thực tế cho tháng trên trục forecast_month, chỉ trong khoảng slicer; tôn trọng các slicer phi thời gian (danh mục, vùng, bang, thanh toán)
+	measure 'GMV Thực tế (HT)' =
+			VAR m = SELECTEDVALUE ( forecast_month[month_start] )
+			VAR ps = [Period Start]
+			VAR s = DATE ( YEAR ( ps ), MONTH ( ps ), 1 )
+			VAR o = [Forecast Origin Month]
+			RETURN
+			    IF (
+			        NOT ISBLANK ( m ) && m >= s && m <= o,
+			        CALCULATE ( [GMV], REMOVEFILTERS ( dim_date ), TREATAS ( { m }, dim_date[Month Start] ) )
+			    )
+		formatString: \R\$ #,0
+		displayFolder: Dự báo
+		lineageTag: 780cfc3b-f8e2-4049-995e-8cd7996e78b7
+
+	/// GMV dự báo cho tháng kế tiếp của origin; blank nếu ML chưa phát hành forecast cho origin đó
+	measure 'GMV Dự báo' =
+			VAR m = SELECTEDVALUE ( forecast_month[month_start] )
+			VAR o = [Forecast Origin Month]
+			RETURN
+			    IF (
+			        NOT ISBLANK ( m ) && m = EDATE ( o, 1 ) && NOT [Forecast Hidden],
+			        CALCULATE (
+			            MAX ( monthly_forecast[forecast_value] ),
+			            REMOVEFILTERS ( monthly_forecast ),
+			            monthly_forecast[metric] = "gmv",
+			            monthly_forecast[origin_month] = o
+			        )
+			    )
+		formatString: \R\$ #,0
+		displayFolder: Dự báo
+		lineageTag: 3569f287-740c-4b06-b37a-298ebbeda79f
+
+	/// Điểm review TB (cấp đơn) thực tế, chỉ trong khoảng slicer; tôn trọng các slicer phi thời gian
+	measure 'Review Thực tế (HT)' =
+			VAR m = SELECTEDVALUE ( forecast_month[month_start] )
+			VAR ps = [Period Start]
+			VAR s = DATE ( YEAR ( ps ), MONTH ( ps ), 1 )
+			VAR o = [Forecast Origin Month]
+			RETURN
+			    IF (
+			        NOT ISBLANK ( m ) && m >= s && m <= o,
+			        CALCULATE ( [Avg Review Score], REMOVEFILTERS ( dim_date ), TREATAS ( { m }, dim_date[Month Start] ) )
+			    )
+		formatString: 0.00
+		displayFolder: Dự báo
+		lineageTag: efb1f115-b7a3-4f8b-a9b0-3f808711bf71
+
+	/// Đường dự báo review: điểm thực tế tại origin (điểm nối) → điểm dự báo tại tháng kế tiếp
+	measure 'Review Dự báo' =
+			VAR m = SELECTEDVALUE ( forecast_month[month_start] )
+			VAR o = [Forecast Origin Month]
+			VAR f =
+			    CALCULATE (
+			        MAX ( monthly_forecast[forecast_value] ),
+			        REMOVEFILTERS ( monthly_forecast ),
+			        monthly_forecast[metric] = "avg_review_score",
+			        monthly_forecast[origin_month] = o
+			    )
+			RETURN
+			    SWITCH (
+			        TRUE (),
+			        ISBLANK ( m ) || ISBLANK ( f ) || [Forecast Hidden], BLANK (),
+			        m = EDATE ( o, 1 ), f,
+			        m = o, CALCULATE ( [Avg Review Score], REMOVEFILTERS ( dim_date ), TREATAS ( { m }, dim_date[Month Start] ) )
+			    )
+		formatString: 0.00
+		displayFolder: Dự báo
+		lineageTag: 69d8ed9d-617d-4e05-96f2-f187abdbc9dd
+
+	measure 'GMV Forecast Value' =
+			VAR o = [Forecast Origin Month]
+			RETURN
+			    IF ( NOT [Forecast Hidden],
+			    CALCULATE (
+			        MAX ( monthly_forecast[forecast_value] ),
+			        REMOVEFILTERS ( monthly_forecast ),
+			        monthly_forecast[metric] = "gmv",
+			        monthly_forecast[origin_month] = o
+			    ) )
+		formatString: \R\$ #,0
+		displayFolder: Dự báo
+		lineageTag: 6482cedd-c070-4d7a-b631-8eaa00626cd9
+
+	measure 'Review Forecast Value' =
+			VAR o = [Forecast Origin Month]
+			RETURN
+			    IF ( NOT [Forecast Hidden],
+			    CALCULATE (
+			        MAX ( monthly_forecast[forecast_value] ),
+			        REMOVEFILTERS ( monthly_forecast ),
+			        monthly_forecast[metric] = "avg_review_score",
+			        monthly_forecast[origin_month] = o
+			    ) )
+		formatString: 0.00
+		displayFolder: Dự báo
+		lineageTag: 29d61da6-f644-499b-a546-11667136572a
+
+	measure 'GMV Forecast MAE' =
+			VAR o = [Forecast Origin Month]
+			RETURN
+			    IF ( NOT [Forecast Hidden],
+			    CALCULATE (
+			        MAX ( monthly_forecast[validation_mae] ),
+			        REMOVEFILTERS ( monthly_forecast ),
+			        monthly_forecast[metric] = "gmv",
+			        monthly_forecast[origin_month] = o
+			    ) )
+		formatString: \R\$ #,0
+		displayFolder: Dự báo
+		lineageTag: 439b3be2-cf36-4016-81b7-a060beadabaa
+
+	measure 'Review Forecast MAE' =
+			VAR o = [Forecast Origin Month]
+			RETURN
+			    IF ( NOT [Forecast Hidden],
+			    CALCULATE (
+			        MAX ( monthly_forecast[validation_mae] ),
+			        REMOVEFILTERS ( monthly_forecast ),
+			        monthly_forecast[metric] = "avg_review_score",
+			        monthly_forecast[origin_month] = o
+			    ) )
+		formatString: 0.000
+		displayFolder: Dự báo
+		lineageTag: 50425c79-f5e8-4ef0-8a7e-deaf6b93fd3f
+
+	measure 'GMV Forecast Model' =
+			VAR o = [Forecast Origin Month]
+			RETURN
+			    IF ( NOT [Forecast Hidden],
+			    CALCULATE (
+			        MAX ( monthly_forecast[model_name] ) & " v" & MAX ( monthly_forecast[model_version] ),
+			        REMOVEFILTERS ( monthly_forecast ),
+			        monthly_forecast[metric] = "gmv",
+			        monthly_forecast[origin_month] = o
+			    ) )
+		displayFolder: Dự báo
+		lineageTag: 4bd21ed6-4b7e-4f08-93e2-0f4b9227b052
+
+	measure 'Review Forecast Model' =
+			VAR o = [Forecast Origin Month]
+			RETURN
+			    IF ( NOT [Forecast Hidden],
+			    CALCULATE (
+			        MAX ( monthly_forecast[model_name] ) & " v" & MAX ( monthly_forecast[model_version] ),
+			        REMOVEFILTERS ( monthly_forecast ),
+			        monthly_forecast[metric] = "avg_review_score",
+			        monthly_forecast[origin_month] = o
+			    ) )
+		displayFolder: Dự báo
+		lineageTag: 4c3e3b97-c283-437b-b6b9-e3bd1dac0236
+
+	measure 'GMV Forecast Explanation' =
+			VAR o = [Forecast Origin Month]
+			RETURN
+			    IF ( NOT [Forecast Hidden],
+			    CALCULATE (
+			        MAX ( monthly_forecast[explanation_text] ),
+			        REMOVEFILTERS ( monthly_forecast ),
+			        monthly_forecast[metric] = "gmv",
+			        monthly_forecast[origin_month] = o
+			    ) )
+		displayFolder: Dự báo
+		lineageTag: e1c150bd-e630-428e-89ff-26fc9d69d85f
+
+	measure 'Review Forecast Explanation' =
+			VAR o = [Forecast Origin Month]
+			RETURN
+			    IF ( NOT [Forecast Hidden],
+			    CALCULATE (
+			        MAX ( monthly_forecast[explanation_text] ),
+			        REMOVEFILTERS ( monthly_forecast ),
+			        monthly_forecast[metric] = "avg_review_score",
+			        monthly_forecast[origin_month] = o
+			    ) )
+		displayFolder: Dự báo
+		lineageTag: 05198fe8-a57d-4b40-8d34-2a30105725c5
+
+	measure 'Forecast Cutoff' =
+			VAR o = [Forecast Origin Month]
+			RETURN
+			    IF ( NOT [Forecast Hidden],
+			    CALCULATE (
+			        MAX ( monthly_forecast[cutoff_date] ),
+			        REMOVEFILTERS ( monthly_forecast ),
+			        monthly_forecast[origin_month] = o
+			    ) )
+		formatString: dd/mm/yyyy
+		displayFolder: Dự báo
+		lineageTag: 0d866145-783f-4707-8b89-e56765e48c7a
+
+	/// Phụ đề biểu đồ doanh thu
+	measure 'GMV Forecast Caption' =
+			VAR f = [GMV Forecast Value]
+			VAR t = FORMAT ( [Forecast Target Month], "yyyy-MM" )
+			RETURN
+			    IF (
+			        [Forecast Hidden],
+			        "Đang áp dụng bộ lọc · ẩn dự báo toàn sàn",
+			    IF (
+			        ISBLANK ( f ),
+			        "Chưa có dự báo cho tháng " & t & " (tháng gốc " & FORMAT ( [Forecast Origin Month], "yyyy-MM" ) & ")",
+			        "Dự báo tháng " & t & " doanh thu toàn hệ thống ≈ R$ " & FORMAT ( f / 1000000, "0.00" ) & "M"
+			            & " (sai số TB ± R$ " & FORMAT ( [GMV Forecast MAE] / 1000, "#,0" ) & "k) · xanh lá = dự báo"
+			    ) )
+		displayFolder: Dự báo
+		lineageTag: 04de93bc-ac99-4ec7-89e5-4ab7482ad338
+
+	/// Phụ đề biểu đồ điểm review
+	measure 'Review Forecast Caption' =
+			VAR f = [Review Forecast Value]
+			VAR t = FORMAT ( [Forecast Target Month], "yyyy-MM" )
+			RETURN
+			    IF (
+			        [Forecast Hidden],
+			        "Đang áp dụng bộ lọc · ẩn dự báo toàn sàn",
+			    IF (
+			        ISBLANK ( f ),
+			        "Chưa có dự báo cho tháng " & t,
+			        "Dự báo điểm review tháng " & t & " ≈ " & FORMAT ( f, "0.00" ) & "★ (sai số TB ± "
+			            & FORMAT ( [Review Forecast MAE], "0.00" ) & ") · xanh lá = dự báo"
+			    ) )
+		displayFolder: Dự báo
+		lineageTag: 24cde2cb-1fad-4725-b30f-28ce68fb854a
+
+	/// TRUE khi có bộ lọc phi thời gian (danh mục, vùng, bang, thanh toán, ...) đang thu hẹp order_summary → ẩn dự báo toàn sàn
+	measure 'Forecast Hidden' =
+			VAR nAll = CALCULATE ( COUNTROWS ( order_summary ), REMOVEFILTERS () )
+			VAR nCtx = CALCULATE ( COUNTROWS ( order_summary ), REMOVEFILTERS ( dim_date ) )
+			RETURN nCtx < nAll
+		displayFolder: Dự báo
+		lineageTag: 5b8e2c41-7d3a-4f9e-a6b1-2c9d8e0f4a17
+
+	column origin_month
+		dataType: dateTime
+		formatString: yyyy-mm
+		lineageTag: f6d7c15c-7e30-4f4f-acc5-4ba3c95482cc
+		summarizeBy: none
+		sourceColumn: origin_month
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column cutoff_date
+		dataType: dateTime
+		formatString: dd/mm/yyyy
+		lineageTag: df1c1ad1-d1df-4ec4-8034-06841c9e57e2
+		summarizeBy: none
+		sourceColumn: cutoff_date
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column target_month
+		dataType: dateTime
+		formatString: yyyy-mm
+		lineageTag: 077c2310-a469-437b-8897-528400558cd3
+		summarizeBy: none
+		sourceColumn: target_month
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column metric
+		dataType: string
+		lineageTag: 35f985e0-3dc2-4bc7-8ad4-8b59a491f1d3
+		summarizeBy: none
+		sourceColumn: metric
+
+	column forecast_value
+		dataType: double
+		lineageTag: 45a1302f-d9e2-4bcb-bbbb-4a918f147b35
+		summarizeBy: none
+		sourceColumn: forecast_value
+
+	column model_name
+		dataType: string
+		lineageTag: 63e24c53-540f-45a3-8c87-84b15b8e8e3b
+		summarizeBy: none
+		sourceColumn: model_name
+
+	column model_version
+		dataType: string
+		lineageTag: c7b3947e-7a40-45a6-a10c-af55b9de19e8
+		summarizeBy: none
+		sourceColumn: model_version
+
+	column training_start
+		dataType: dateTime
+		formatString: yyyy-mm
+		lineageTag: 0733ab38-bb12-4fe3-8636-2463e72a8006
+		summarizeBy: none
+		sourceColumn: training_start
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column training_end
+		dataType: dateTime
+		formatString: yyyy-mm
+		lineageTag: 1d770bad-df69-46ff-b364-cd86948e3e21
+		summarizeBy: none
+		sourceColumn: training_end
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column validation_mae
+		dataType: double
+		lineageTag: b78202e4-1865-43bf-ad5a-e9d7b7bc37d3
+		summarizeBy: none
+		sourceColumn: validation_mae
+
+	column validation_rmse
+		dataType: double
+		lineageTag: 7eceba43-2703-479d-bb06-8970463200d2
+		summarizeBy: none
+		sourceColumn: validation_rmse
+
+	column validation_month_count
+		dataType: int64
+		formatString: 0
+		lineageTag: 154d3f68-7549-4c54-b792-ede72871bd1a
+		summarizeBy: none
+		sourceColumn: validation_month_count
+
+	column generated_at
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: 039e221f-09d6-4e0b-9a1c-8a570b060c1b
+		summarizeBy: none
+		sourceColumn: generated_at
+
+	column explanation_text
+		dataType: string
+		lineageTag: 26a5996b-5aea-4f1c-b9b4-bf82639a4c1d
+		summarizeBy: none
+		sourceColumn: explanation_text
+
+	column driver_1_name
+		dataType: string
+		lineageTag: 443c6779-0882-4343-ac83-29cb4cc25fd8
+		summarizeBy: none
+		sourceColumn: driver_1_name
+
+	column driver_1_value
+		dataType: double
+		lineageTag: 185ec999-6a21-4efa-ba59-849bf903f522
+		summarizeBy: none
+		sourceColumn: driver_1_value
+
+	column driver_1_contribution
+		dataType: double
+		lineageTag: e5c05c5b-f397-4ea8-82ed-886f05c85fa5
+		summarizeBy: none
+		sourceColumn: driver_1_contribution
+
+	column driver_2_name
+		dataType: string
+		lineageTag: 2b0b098c-3dc2-452c-aa48-914ccbef73ea
+		summarizeBy: none
+		sourceColumn: driver_2_name
+
+	column driver_2_value
+		dataType: double
+		lineageTag: d5a42f23-e784-436a-a591-18efbe8e537b
+		summarizeBy: none
+		sourceColumn: driver_2_value
+
+	column driver_2_contribution
+		dataType: double
+		lineageTag: 2404da57-cde4-4f8d-98c4-289201d8d750
+		summarizeBy: none
+		sourceColumn: driver_2_contribution
+
+	partition monthly_forecast = m
+		mode: import
+		source =
+				let
+					Source = GoldTable("monthly_forecast"),
+					Typed = Table.TransformColumnTypes(Source, {{"origin_month", type date}, {"cutoff_date", type date}, {"target_month", type date}, {"metric", type text}, {"forecast_value", type number}, {"model_name", type text}, {"model_version", type text}, {"training_start", type date}, {"training_end", type date}, {"validation_mae", type number}, {"validation_rmse", type number}, {"validation_month_count", Int64.Type}, {"generated_at", type datetime}, {"explanation_text", type text}, {"driver_1_name", type text}, {"driver_1_value", type number}, {"driver_1_contribution", type number}, {"driver_2_name", type text}, {"driver_2_value", type number}, {"driver_2_contribution", type number}}, "en-US")
+				in
+					Typed
+

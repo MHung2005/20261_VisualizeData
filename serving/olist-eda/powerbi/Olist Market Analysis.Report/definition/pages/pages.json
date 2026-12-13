@@ -1,0 +1,11 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/pagesMetadata/1.1.0/schema.json",
+  "pageOrder": [
+    "p1_executive_overview",
+    "p7_supply_demand",
+    "p2_product_category",
+    "18a7674d085b133e861b",
+    "p6_seller_supply"
+  ],
+  "activePageName": "p1_executive_overview"
+}

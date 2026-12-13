@@ -1,0 +1,42 @@
+/// Trục tháng độc lập (không relationship) cho biểu đồ thực tế + dự báo: tháng của dim_date ∪ target_month của monthly_forecast
+table forecast_month
+	lineageTag: 3b329245-4eec-40b2-bd74-796927f2e315
+
+	column month_start
+		dataType: dateTime
+		formatString: yyyy-mm
+		lineageTag: 45f92d46-bfa9-4b9d-8d1f-20d5e09b1ea1
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [month_start]
+
+		annotation UnderlyingDateTimeDataType = Date
+
+	column Tháng
+		lineageTag: 7c1e9a52-3d8b-4f6e-9a21-5b0c4e7d8f13
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [Tháng]
+		sortByColumn: month_key
+
+	column month_key
+		isHidden
+		formatString: 0
+		lineageTag: 8e2f0b63-4e9c-4a7f-8b32-6c1d5f8e9a24
+		summarizeBy: none
+		isNameInferred
+		sourceColumn: [month_key]
+
+	partition forecast_month = calculated
+		mode: import
+		source =
+				VAR a = SELECTCOLUMNS ( DISTINCT ( dim_date[Month Start] ), "month_start", dim_date[Month Start] )
+				VAR f = SELECTCOLUMNS ( DISTINCT ( monthly_forecast[target_month] ), "month_start", monthly_forecast[target_month] )
+				VAR u = FILTER ( DISTINCT ( UNION ( a, f ) ), NOT ISBLANK ( [month_start] ) )
+				RETURN
+				    ADDCOLUMNS (
+				        u,
+				        "Tháng", FORMAT ( [month_start], "yyyy-MM" ),
+				        "month_key", YEAR ( [month_start] ) * 100 + MONTH ( [month_start] )
+				    )
+
